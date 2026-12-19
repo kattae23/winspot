@@ -131,7 +131,13 @@ if ($LocalExe) {
 
 # ---------------------------------------------------------------- instalar
 Stop-WinSpot
-Move-Item $staged $ExePath -Force
+# Windows PowerShell 5.1 no sobrescribe con Move-Item -Force: se borra antes.
+# Se reintenta porque el exe puede seguir bloqueado un momento tras cerrarlo.
+for ($i = 0; $i -lt 20 -and (Test-Path $ExePath); $i++) {
+    try { Remove-Item $ExePath -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 250 }
+}
+if (Test-Path $ExePath) { throw "No se pudo reemplazar $ExePath (sigue en uso)." }
+Move-Item $staged $ExePath
 
 # Copia del instalador, para "Desinstalar" desde Aplicaciones instaladas.
 $selfCopy = Join-Path $InstallDir 'install.ps1'
