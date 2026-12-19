@@ -1,0 +1,63 @@
+# Compila WinSpot y publica una release cada vez que se sube un tag vX.Y.Z.
+#
+#   1. Sube la versión en Cargo.toml (p. ej. 0.2.0)
+#   2. git commit -am "v0.2.0" && git tag v0.2.0 && git push --follow-tags
+#
+# Las instalaciones existentes detectan la nueva versión automáticamente.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Comprobar que el tag coincide con Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'.TrimStart('v')
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($tag -ne $ver) { throw "El tag v$tag no coincide con la versión $ver de Cargo.toml" }
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Compilar
+        run: cargo build --release --locked
+
+      - name: Preparar archivos
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item target/release/winspot.exe dist/winspot-x64.exe
+          $hash = (Get-FileHash -Algorithm SHA256 dist/winspot-x64.exe).Hash.ToLower()
+          "$hash  winspot-x64.exe" | Out-File -Encoding ascii -NoNewline dist/winspot-x64.exe.sha256
+          Copy-Item install.ps1 dist/install.ps1
+
+      - name: Publicar release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            ## Instalar o actualizar
+
+            ```powershell
+            irm https://raw.githubusercontent.com/kattae23/winspot/main/install.ps1 | iex
+            ```
+
+            Si ya tienes WinSpot, escribe **actualizar** en el buscador.
